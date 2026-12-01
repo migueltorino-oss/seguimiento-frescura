@@ -492,7 +492,8 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
   }
   $('dias').value = diasObj; $('base').value = base;
   const nomVD = () => ({
-    mix: `promedio entre ${nomMes(ULT.mes)} (${ULT.dias} días) y la tendencia del mes en curso (${MA.dias} días: del 1 al ${MA.hasta ? fdia(MA.hasta) : '—'})`,
+    mix: MA.dias ? `promedio entre ${nomMes(ULT.mes)} (${ULT.dias} días) y la tendencia del mes en curso (${MA.dias} días: del 1 al ${MA.hasta ? fdia(MA.hasta) : '—'})`
+      : `venta de ${nomMes(ULT.mes)} ÷ ${ULT.dias} días (el mes en curso todavía no tiene días vendidos)`,
     ult: `venta de ${nomMes(ULT.mes)} ÷ ${ULT.dias} días`,
     tend: `tendencia del mes en curso: vendido del 1 al ${MA.hasta ? fdia(MA.hasta) : '—'} ÷ ${MA.dias} días`,
     '3m': `promedio de ${DATA.meses.map(nomMes).join(', ')} (${DATA.diasVentana} días)`,
