@@ -160,7 +160,7 @@ td.camino { color: var(--accent); font-weight: 600; }
           <th data-k="pc">Stock proy.<br>al cierre</th>
           <th data-k="dc" class="sep">Días al<br>cierre s/pedido</th>
           <th data-k="obj">Días<br>objetivo</th>
-          <th data-k="enc" class="kgh" title="Lo que ya pediste y todavía no entró al stock (cajas). Se descuenta del pedido sugerido, del pedido a la fecha y del pedido hoy. En Pepsico suma además los camiones en camino de las planillas de carga.">Ya<br>pedido</th>
+          <th data-k="enc" class="kgh" title="Lo que ya pediste y todavía no entró al stock (cajas). Cuenta como stock: suma a los días de stock, al stock proyectado y a los días a la fecha, y por eso baja los pedidos. En Pepsico suma además los camiones en camino de las planillas de carga.">Ya<br>pedido</th>
           <th data-k="ped">Pedido<br>(cajas / $)</th>
           <th data-k="pedK" class="kgh" title="Solo Pepsico">Pedido<br>kg</th>
           <th data-k="dcp">Días al cierre<br>con pedido</th>
@@ -558,28 +558,31 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
       const t = { prom: 0, sa: 0, si: 0, ci: 0, vc: 0, vr: 0, pc: 0, ped: 0, pedU: 0, n: 0, sinPrecio: 0, ps: 0, sf: 0, nS: 0, ph: 0, nH: 0, saK: 0, pedK: 0, psK: 0, phK: 0, enc: 0, nE: 0 };
       for (const a of p.arts) {
         a.vr = a.prom * DR;
-        a.pc = base === 'ini' ? a.si + a.ci - a.vc - a.vr : a.sa - a.vr;
-        a.dias = a.prom > 0 ? a.sa / a.prom : null;
-        a.dc = a.prom > 0 ? a.pc / a.prom : null;
-        // ya pedido sin ingresar: lo cargado a mano + (Pepsico) camiones en camino tildados; se supone que llega antes de cada fecha
+        // ya pedido sin ingresar: lo cargado (lista + navegador) + (Pepsico) camiones en camino tildados.
+        // Pedido del usuario 4/12/26: cuenta COMO STOCK en todas las simulaciones de días (se supone que llega antes de cada fecha).
         a.yp = ypPend(a);
         a.camU = 0;
         if (p.cod === '100') for (const c of CAMS) { const q = (c.pend || c.items)[a.c]; if (q && camActivo(c)) a.camU += q * (a.upb || 1); }
         a.enc = a.yp + a.camU;
-        const falta = a.prom * obj - a.pc - a.enc;
+        a.pcS = base === 'ini' ? a.si + a.ci - a.vc - a.vr : a.sa - a.vr;   // proyectado sin lo ya pedido (solapa Pepsico)
+        a.pc = a.pcS + a.enc;
+        a.diasF = a.prom > 0 ? a.sa / a.prom : null;   // solo lo físico (solapa Vencimientos)
+        a.dias = a.prom > 0 ? (a.sa + a.enc) / a.prom : null;
+        a.dc = a.prom > 0 ? a.pc / a.prom : null;
+        const falta = a.prom * obj - a.pc;
         a.cajas = falta > 0 ? Math.ceil(falta / (a.upb || 1)) : 0;
         a.pedU = a.cajas * (a.upb || 1);
         a.ped = a.pedU * a.precio;
-        a.dcp = a.prom > 0 ? (a.pc + a.enc + a.pedU) / a.prom : null;
+        a.dcp = a.prom > 0 ? (a.pc + a.pedU) / a.prom : null;
         a.obj = obj;
         // a la fecha: mismo punto de partida que el cierre, menos la venta de los días que faltan hasta esa fecha
-        a.sf = (base === 'ini' ? a.si + a.ci - a.vc : a.sa) - a.prom * DS;
+        a.sf = (base === 'ini' ? a.si + a.ci - a.vc : a.sa) + a.enc - a.prom * DS;
         a.ds = a.prom > 0 ? a.sf / a.prom : null;
-        const faltaS = a.prom * semDias - a.sf - a.enc;
+        const faltaS = a.prom * semDias - a.sf;
         a.cajS = a.prom > 0 && faltaS > 0 ? Math.ceil(faltaS / (a.upb || 1)) : 0;
         a.psU = a.cajS * (a.upb || 1);
         a.ps = a.psU * a.precio;
-        a.dsp = a.prom > 0 ? (a.sf + a.enc + a.psU) / a.prom : null;   // días a esa fecha si entra el pedido
+        a.dsp = a.prom > 0 ? (a.sf + a.psU) / a.prom : null;   // días a esa fecha si entra el pedido
         // pedido hoy: llevar el stock actual (sin proyectar) + lo ya pedido a los mismos días de stock
         const faltaH = a.prom * semDias - a.sa - a.enc;
         a.cajH = a.prom > 0 && faltaH > 0 ? Math.ceil(faltaH / (a.upb || 1)) : 0;
@@ -596,11 +599,11 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
         if (a.cajas > 0) t.n++;
         if (a.cajas > 0 && !pr) t.sinPrecio++;
       }
-      t.dias = t.prom > 0 ? t.sa / t.prom : null;
+      t.dias = t.prom > 0 ? (t.sa + t.enc) / t.prom : null;
       t.dc = t.prom > 0 ? t.pc / t.prom : null;
-      t.dcp = t.prom > 0 ? (t.pc + t.enc + t.ped) / t.prom : null;
+      t.dcp = t.prom > 0 ? (t.pc + t.ped) / t.prom : null;
       t.ds = t.prom > 0 ? t.sf / t.prom : null;
-      t.dsp = t.prom > 0 ? (t.sf + t.enc + t.ps) / t.prom : null;
+      t.dsp = t.prom > 0 ? (t.sf + t.ps) / t.prom : null;
       p.t = t;
     }
   }
@@ -690,13 +693,13 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
       }
     }
     $('cuerpo').innerHTML = filas.join('') || '<tr><td colspan="22"class="nada" style="text-align:center;padding:20px">Nada coincide con el filtro.</td></tr>';
-    const dHoyStock = tot.prom > 0 ? tot.sa / tot.prom : 0, dCierre = tot.prom > 0 ? tot.pc / tot.prom : 0;
+    const dHoyStock = tot.prom > 0 ? (tot.sa + tot.enc) / tot.prom : 0, dCierre = tot.prom > 0 ? tot.pc / tot.prom : 0;
     $('tarjetas').innerHTML = [
-      ['Días de stock hoy', nf1.format(dHoyStock), 'stock valorizado ÷ venta diaria'],
-      ['Días al cierre sin pedir', nf1.format(dCierre), `proyectado al ${fdia(DATA.cierre)}`],
-      ['Ya pedido sin ingresar', pesos(tot.enc), `${tot.nE} artículos · se descuenta de los pedidos`],
+      ['Días de stock hoy', nf1.format(dHoyStock), tot.enc ? `stock + ya pedido · solo físico ${nf1.format(tot.prom > 0 ? tot.sa / tot.prom : 0)}` : 'stock valorizado ÷ venta diaria'],
+      ['Días al cierre sin pedir', nf1.format(dCierre), `proyectado al ${fdia(DATA.cierre)}${tot.enc ? ', con lo ya pedido' : ''}`],
+      ['Ya pedido sin ingresar', pesos(tot.enc), `${tot.nE} artículos · suma ${nf1.format(tot.prom > 0 ? tot.enc / tot.prom : 0)} días de stock`],
       ['Pedido sugerido', pesos(tot.ped), `${tot.n} artículos · ${tot.provs} proveedores`, true],
-      ['Días al cierre con pedido', nf1.format(tot.prom > 0 ? (tot.pc + tot.enc + tot.ped) / tot.prom : 0), 'si entra lo ya pedido y todo el pedido'],
+      ['Días al cierre con pedido', nf1.format(tot.prom > 0 ? (tot.pc + tot.ped) / tot.prom : 0), 'si entra lo ya pedido y todo el pedido'],
       [`Pedido al ${fS}`, pesos(tot.ps), `${tot.nS} artículos · ${tot.provsS} prov. · ${nf1.format(semDias)} días desde esa fecha`, true],
       [`Pedido hoy p/ ${nf1.format(semDias)} días`, pesos(tot.ph), `${tot.nH} artículos · ${tot.provsH} prov. · sobre el stock actual`, true],
       ['Faltan vender', DR + ' días', `de hoy al ${fdia(DATA.cierre)} (corridos)`],
@@ -727,10 +730,10 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
       `Desde el próximo mes se usa la foto real del día 2. Mientras tanto podés comparar con “Partir de: Stock actual”.`;
   }
   $('leyenda').innerHTML = `<b>Cómo se calcula.</b> Artículos en cajas (unidades ÷ unidades por bulto); proveedores en pesos a precio de venta neto sin IVA del período. ` +
-    `<b>Stock proyectado al cierre</b> = stock del día 2 + compras ingresadas − vendido a la fecha − venta diaria × días que faltan (o, con “Stock actual”, stock de hoy − venta diaria × días que faltan). ` +
+    `<b>Stock proyectado al cierre</b> = stock del día 2 + compras ingresadas − vendido a la fecha − venta diaria × días que faltan (o, con “Stock actual”, stock de hoy − venta diaria × días que faltan) + ya pedido sin ingresar. ` +
     `<b>Pedido sugerido</b> = venta diaria × días objetivo − stock proyectado al cierre, redondeado a cajas enteras hacia arriba (0 si alcanza). ` +
     `Los días objetivo se pueden cambiar por proveedor en su fila; vacío usa el general. ` +
-    `<b>Ya pedido sin ingresar</b> = cajas que ya pediste y todavía no entraron al depósito (cargalas en la fila del artículo; en Pepsico se suman solos los camiones en camino). Se restan del pedido sugerido, del pedido a la fecha y del pedido hoy, así no se pide dos veces. ` +
+    `<b>Ya pedido sin ingresar</b> = cajas que ya pediste y todavía no entraron al depósito (cargalas en la fila del artículo; en Pepsico se suman solos los camiones en camino). <b>Se cuentan como stock</b> en todas las simulaciones: días de stock hoy, stock proyectado y días al cierre, días a la fecha y los tres pedidos (se supone que llegan antes de cada fecha), así el pedido nuevo solo cubre lo que falta para llegar a los días que pongas. La columna “Stock actual” sigue siendo solo lo físico. ` +
     `Cuando entran compras de ese artículo se descuentan solas de lo cargado; si ya entró todo dice “ya ingresó” y podés borrarlo. Lo cargado queda guardado en este navegador. ` +
     `<b>Pedido a la fecha</b> = venta diaria × días de stock a esa fecha − stock proyectado al empezar ese día (mismo punto de partida, menos la venta diaria × días corridos de hoy a la fecha), en cajas enteras hacia arriba. Es independiente del pedido al cierre: no sumar los dos. ` +
     `<b>Pedido hoy</b> = venta diaria × los mismos días de stock − stock actual (lo que hay hoy en el depósito, sin proyectar), en cajas enteras hacia arriba: lo que hay que pedir hoy para quedar con esos días de stock. ` +
@@ -845,7 +848,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
       a.cam = 0; a.camDet = [];
       for (const c of CAMS) { const cj = (c.pend || c.items)[a.c]; if (cj && camActivo(c)) { a.cam += cj * u; a.camDet.push(`${c.nombre}: ${nf0.format(cj)} cj`); } }
       if (a.yp) { a.cam += a.yp; a.camDet.push(`cargado a mano: ${nf0.format(a.yp / u)} cj`); }
-      a.pcc = a.pc + a.cam;
+      a.pcc = a.pcS + a.cam;   // a.cam = camiones + cargado = a.enc
       a.dcc = a.prom > 0 ? a.pcc / a.prom : null;
       const falta = a.prom * pDias - a.pcc;
       a.add = a.prom > 0 && falta > 0 ? Math.ceil(falta / u) : 0;
@@ -867,7 +870,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
     const vis = pep.filter(a => (a.prom > 0 || a.cam || a.sa) && (!txt || (a.d + ' ' + a.c).toLowerCase().includes(txt)) && (!$('pSolo').checked || a.add));
     for (const a of pep) {
       const pr = a.precio;
-      t.prom += a.prom * pr; t.sa += a.sa * pr; t.pc += a.pc * pr; t.cam += a.cam * pr; t.camCj += a.cam / (a.upb || 1);
+      t.prom += a.prom * pr; t.sa += a.sa * pr; t.pc += a.pcS * pr; t.cam += a.cam * pr; t.camCj += a.cam / (a.upb || 1);
       t.add += a.add; t.addP += a.addP; if (a.add) { t.n++; if (!pr) t.sinPrecio++; }
       a.addK = kgU(a.addU, a);
       t.saK += a.saK || 0; t.addK += a.addK;
@@ -875,8 +878,8 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
     vis.sort((x, y) => s * cmp(valPep(x, pOrden.k), valPep(y, pOrden.k)));
     $('pCuerpo').innerHTML = vis.map(a => `<tr class="art">
       <td><span class="cod">${esc(a.c)}</span>${esc(a.d)}${a.upb > 1 ? ` <span class="cod">×${a.upb}</span>` : ''}${btnVenc(a)}</td>
-      <td class="sep">${nf1.format(a.prom / (a.upb || 1))}</td><td>${cj(a.sa, a)}</td>${kgTd(a.saK, true)}<td>${semaforo(a.dias, a.prom)}</td>
-      <td class="sep ${a.pc < 0 ? 'neg' : ''}">${cj(a.pc, a)}</td>
+      <td class="sep">${nf1.format(a.prom / (a.upb || 1))}</td><td>${cj(a.sa, a)}</td>${kgTd(a.saK, true)}<td>${semaforo(a.diasF, a.prom)}</td>
+      <td class="sep ${a.pcS < 0 ? 'neg' : ''}">${cj(a.pcS, a)}</td>
       <td class="camino"${a.camDet.length ? ` title="${esc(a.camDet.join(' · '))}"` : ''}>${a.cam ? cj(a.cam, a) : '<span class="nada">—</span>'}</td>
       <td class="${a.pcc < 0 ? 'neg' : ''}">${cj(a.pcc, a)}</td><td>${a.dcc == null ? '<span class="nada">sin venta</span>' : semaforo(a.dcc, a.prom)}</td>
       <td class="sep">${a.add ? `<span class="ped">${nf0.format(a.add)} cj</span> <span class="cod">${a.addP ? pesos(a.addP) : 's/precio'}</span>` : '<span class="nada">—</span>'}</td>${kgTd(a.addK, true)}
@@ -929,7 +932,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
     return provsV;
   }
   const vVal = (x, k, prov) => k === 'nombre' ? (prov ? x.p.nombre : x.a.d) : k === 'f' || k === 'd' ? x.d
-    : k === 'prom' ? (prov ? x.t.prom : x.a.prom * (x.a.precio || 0)) : k === 'dias' ? (prov ? (x.t.prom > 0 ? x.t.sa / x.t.prom : -1) : (x.a.dias ?? -1))
+    : k === 'prom' ? (prov ? x.t.prom : x.a.prom * (x.a.precio || 0)) : k === 'dias' ? (prov ? (x.t.prom > 0 ? x.t.sa / x.t.prom : -1) : (x.a.diasF ?? -1))
     : k === 't' ? (prov ? x.t.rP + x.t.yP + x.t.gP : x.t * (x.a.precio || 0) || x.t / x.u)
     : prov ? x.t[k + 'P'] : (x[k + 'P'] || x[k] / x.u);
   function vFiltro(x) {
@@ -985,7 +988,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
           <td><span class="cod">${esc(a.c)}</span>${esc(a.d)}${a.upb > 1 ? ` <span class="cod">×${a.upb}</span>` : ''} <button class="venc sec btnfila" data-v="${esc(a.c)}">${abiertosV.has(a.c) ? '▾' : '▸'} ${x.n} fecha${x.n > 1 ? 's' : ''}</button></td>
           <td class="sep">${fVenc(x.f)}</td><td><span class="pill ${clsVenc(x.d)}">${x.d < 0 ? `vencido ${-x.d} d` : x.d + ' d'}</span></td>
           <td class="sep">${celdaSem(x.r, x.rP, x.u, 'bad')}</td><td>${celdaSem(x.y, x.yP, x.u, 'warn')}</td><td>${celdaSem(x.g, x.gP, x.u, 'ok')}</td>
-          <td class="sep">${nf0.format(Math.ceil(x.t / x.u))} cj</td><td>${nf1.format(a.prom / x.u)}</td><td>${semaforo(a.dias, a.prom)}</td>
+          <td class="sep">${nf0.format(Math.ceil(x.t / x.u))} cj</td><td>${nf1.format(a.prom / x.u)}</td><td>${semaforo(a.diasF, a.prom)}</td>
           <td>${x.rk > 0 ? `<span class="pill bad">${nf0.format(Math.ceil(x.rk / x.u))} cj</span>${x.rkP ? ` <span class="cod">${pesos(x.rkP)}</span>` : ''}` : '<span class="nada">—</span>'}</td></tr>`);
         if (abiertosV.has(a.c)) filas.push(filaVenc(a, 10));
       }
