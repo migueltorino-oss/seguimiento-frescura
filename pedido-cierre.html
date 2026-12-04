@@ -54,7 +54,13 @@ td:first-child { text-align: left; white-space: normal; min-width: 170px; }
 #vTodos td:first-child { min-width: 122px; width: 122px; overflow-wrap: anywhere; }
 #vTodos th[data-k="ci"] { font-size: .72rem; }
 #vTodos tr.art td { font-size: 12px; }
-#vTodos tr.prov td:nth-child(13) { white-space: normal; min-width: 74px; }
+#vTodos input.yp, #vTodos input.ovr { width: 2.9em; padding-inline: 2px; }
+#vTodos th { padding-inline: 1px; }
+#vTodos td { padding-inline: 1px; }
+#vTodos .tabla-wrap { margin-inline: -8px; }
+#vTodos td:nth-child(13) { white-space: normal; }
+#vTodos td:nth-child(13) .cod { display: block; margin: 0; }
+#vTodos tr.prov td:nth-child(14) { white-space: normal; min-width: 74px; }
 #vTodos .pill { min-width: 2.8em; padding: 1px 5px; }
 tr.prov { cursor: pointer; font-weight: 600; }
 tr.prov:hover td { background: var(--accent-soft); }
@@ -123,6 +129,7 @@ td.camino { color: var(--accent); font-weight: 600; }
     <label class="chk" for="soloPed"><input type="checkbox" id="soloPed"> Solo con pedido sugerido</label>
     <label class="chk" for="conStock"><input type="checkbox" id="conStock" checked> Ocultar artículos sin stock ni venta</label>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-left:auto">
+      <button class="sec" id="ypBorrar" title="Borra todo lo cargado en “Ya pedido sin ingresar”">Borrar ya pedido</button>
       <button class="sec" id="copiar">Copiar pedido</button>
       <button id="excel">⬇ Excel del pedido</button>
     </div>
@@ -137,7 +144,7 @@ td.camino { color: var(--accent); font-weight: 600; }
           <th class="grupo"></th>
           <th class="grupo sep" colspan="4">Hoy</th>
           <th class="grupo sep" colspan="5">Ciclo del mes</th>
-          <th class="grupo sep" colspan="5">Pedido sugerido</th>
+          <th class="grupo sep" colspan="6">Pedido sugerido</th>
           <th class="grupo sep sem" colspan="6" id="thSemGrupo">Pedido a la fecha</th>
         </tr>
         <tr id="cab">
@@ -153,6 +160,7 @@ td.camino { color: var(--accent); font-weight: 600; }
           <th data-k="pc">Stock proy.<br>al cierre</th>
           <th data-k="dc" class="sep">Días al<br>cierre s/pedido</th>
           <th data-k="obj">Días<br>objetivo</th>
+          <th data-k="enc" class="kgh" title="Lo que ya pediste y todavía no entró al stock (cajas). Se descuenta del pedido sugerido, del pedido a la fecha y del pedido hoy. En Pepsico suma además los camiones en camino de las planillas de carga.">Ya<br>pedido</th>
           <th data-k="ped">Pedido<br>(cajas / $)</th>
           <th data-k="pedK" class="kgh" title="Solo Pepsico">Pedido<br>kg</th>
           <th data-k="dcp">Días al cierre<br>con pedido</th>
@@ -456,6 +464,14 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
 
   let diasObj = +store.get('dias', 20);
   const ovr = store.get('ovr', {});   // días objetivo por proveedor
+  // ya pedido sin ingresar (4/12/26): cajas cargadas a mano por artículo { cod: { cj, ci0, d2 } }.
+  // ci0 = compras ingresadas al momento de cargarlo: lo que entre después se descuenta solo, así no se cuenta dos veces.
+  const yaPed = store.get('yaPed', {});
+  function ypPend(a) {
+    const y = yaPed[a.c]; if (!y || !(y.cj > 0)) return 0;
+    const ingreso = y.d2 === DATA.d2 ? Math.max(0, (a.ci || 0) - (y.ci0 || 0)) : (a.ci || 0);
+    return Math.max(0, y.cj * (a.upb || 1) - ingreso);
+  }
   let base = store.get('base', 'ini');
   let orden = store.get('orden', { k: 'ped', asc: false });
   const abiertos = new Set();
@@ -472,7 +488,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
     const d = diasA(f);
     return ` <button class="venc pill ${clsVenc(d)}" data-v="${esc(a.c)}" aria-expanded="${abiertosV.has(a.c)}" title="Ver vencimientos del WMS (${L.length} fecha${L.length > 1 ? 's' : ''})">${abiertosV.has(a.c) ? '▾' : '▸'} vence ${fVenc(f)} · ${d < 0 ? 'vencido' : d + ' d'}${L.length > 1 ? ` · ${L.length}` : ''}</button>`;
   }
-  function filaVenc(a, cols = 21) {
+  function filaVenc(a, cols = 22) {
     const L = VENC[a.c] || [];
     const u = a.upb || 1;
     let acum = 0;
@@ -524,28 +540,33 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
     for (const p of lista) {
       const obj = ovr[p.cod] != null && ovr[p.cod] !== '' ? +ovr[p.cod] : diasObj;
       p.obj = obj;
-      const t = { prom: 0, sa: 0, si: 0, ci: 0, vc: 0, vr: 0, pc: 0, ped: 0, pedU: 0, n: 0, sinPrecio: 0, ps: 0, sf: 0, nS: 0, ph: 0, nH: 0, saK: 0, pedK: 0, psK: 0, phK: 0 };
+      const t = { prom: 0, sa: 0, si: 0, ci: 0, vc: 0, vr: 0, pc: 0, ped: 0, pedU: 0, n: 0, sinPrecio: 0, ps: 0, sf: 0, nS: 0, ph: 0, nH: 0, saK: 0, pedK: 0, psK: 0, phK: 0, enc: 0, nE: 0 };
       for (const a of p.arts) {
         a.vr = a.prom * DR;
         a.pc = base === 'ini' ? a.si + a.ci - a.vc - a.vr : a.sa - a.vr;
         a.dias = a.prom > 0 ? a.sa / a.prom : null;
         a.dc = a.prom > 0 ? a.pc / a.prom : null;
-        const falta = a.prom * obj - a.pc;
+        // ya pedido sin ingresar: lo cargado a mano + (Pepsico) camiones en camino tildados; se supone que llega antes de cada fecha
+        a.yp = ypPend(a);
+        a.camU = 0;
+        if (p.cod === '100') for (const c of CAMS) { const q = (c.pend || c.items)[a.c]; if (q && camActivo(c)) a.camU += q * (a.upb || 1); }
+        a.enc = a.yp + a.camU;
+        const falta = a.prom * obj - a.pc - a.enc;
         a.cajas = falta > 0 ? Math.ceil(falta / (a.upb || 1)) : 0;
         a.pedU = a.cajas * (a.upb || 1);
         a.ped = a.pedU * a.precio;
-        a.dcp = a.prom > 0 ? (a.pc + a.pedU) / a.prom : null;
+        a.dcp = a.prom > 0 ? (a.pc + a.enc + a.pedU) / a.prom : null;
         a.obj = obj;
         // a la fecha: mismo punto de partida que el cierre, menos la venta de los días que faltan hasta esa fecha
         a.sf = (base === 'ini' ? a.si + a.ci - a.vc : a.sa) - a.prom * DS;
         a.ds = a.prom > 0 ? a.sf / a.prom : null;
-        const faltaS = a.prom * semDias - a.sf;
+        const faltaS = a.prom * semDias - a.sf - a.enc;
         a.cajS = a.prom > 0 && faltaS > 0 ? Math.ceil(faltaS / (a.upb || 1)) : 0;
         a.psU = a.cajS * (a.upb || 1);
         a.ps = a.psU * a.precio;
-        a.dsp = a.prom > 0 ? (a.sf + a.psU) / a.prom : null;   // días a esa fecha si entra el pedido
-        // pedido hoy: llevar el stock actual (sin proyectar) a los mismos días de stock
-        const faltaH = a.prom * semDias - a.sa;
+        a.dsp = a.prom > 0 ? (a.sf + a.enc + a.psU) / a.prom : null;   // días a esa fecha si entra el pedido
+        // pedido hoy: llevar el stock actual (sin proyectar) + lo ya pedido a los mismos días de stock
+        const faltaH = a.prom * semDias - a.sa - a.enc;
         a.cajH = a.prom > 0 && faltaH > 0 ? Math.ceil(faltaH / (a.upb || 1)) : 0;
         a.phU = a.cajH * (a.upb || 1);
         a.ph = a.phU * a.precio;
@@ -554,6 +575,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
         t.saK += a.saK; t.pedK += a.pedK; t.psK += a.psK; t.phK += a.phK;
         t.ps += a.ps; t.sf += a.sf * pr; if (a.cajS) t.nS++;
         t.ph += a.ph; if (a.cajH) t.nH++;
+        t.enc += a.enc * pr; if (a.enc > 0) t.nE++;
         t.prom += a.prom * pr; t.sa += a.sa * pr; t.si += a.si * pr; t.ci += a.ci * pr; t.vc += a.vc * pr;
         t.vr += a.vr * pr; t.pc += a.pc * pr; t.ped += a.ped; t.pedU += a.pedU;
         if (a.cajas > 0) t.n++;
@@ -561,9 +583,9 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
       }
       t.dias = t.prom > 0 ? t.sa / t.prom : null;
       t.dc = t.prom > 0 ? t.pc / t.prom : null;
-      t.dcp = t.prom > 0 ? (t.pc + t.ped) / t.prom : null;
+      t.dcp = t.prom > 0 ? (t.pc + t.enc + t.ped) / t.prom : null;
       t.ds = t.prom > 0 ? t.sf / t.prom : null;
-      t.dsp = t.prom > 0 ? (t.sf + t.ps) / t.prom : null;
+      t.dsp = t.prom > 0 ? (t.sf + t.enc + t.ps) / t.prom : null;
       p.t = t;
     }
   }
@@ -576,7 +598,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
   }
 
   const valProv = (p, k) => k === 'nombre' ? p.nombre : k === 'obj' ? p.obj : k === 'ped' ? p.t.ped : (p.t[k] ?? -1e15);
-  const valArt = (a, k) => k === 'nombre' ? a.d : k.endsWith('K') ? a[k] || 0 : k === 'obj' ? a.obj : k === 'ped' ? a.ped || a.cajas : k === 'ps' ? a.ps || a.cajS : k === 'ph' ? a.ph || a.cajH :k === 'dias' || k === 'dc' || k === 'dcp' || k === 'ds' || k === 'dsp' ? (a[k] ?? -1e15) : (k === 'prom' || k === 'sa' || k === 'si' || k === 'ci' || k === 'vc' || k === 'vr' || k === 'pc') ? a[k] / (a.upb || 1) : 0;
+  const valArt = (a, k) => k === 'nombre' ? a.d : k.endsWith('K') ? a[k] || 0 : k === 'obj' ? a.obj : k === 'ped' ? a.ped || a.cajas : k === 'enc' ? a.enc / (a.upb || 1) : k === 'ps' ? a.ps || a.cajS : k === 'ph' ? a.ph || a.cajH :k === 'dias' || k === 'dc' || k === 'dcp' || k === 'ds' || k === 'dsp' ? (a[k] ?? -1e15) : (k === 'prom' || k === 'sa' || k === 'si' || k === 'ci' || k === 'vc' || k === 'vr' || k === 'pc') ? a[k] / (a.upb || 1) : 0;
   const cmp = (va, vb) => typeof va === 'string' ? va.localeCompare(vb, 'es') : va - vb;
 
   const cj = (u, a) => nf0.format(u / (a.upb || 1));
@@ -585,11 +607,21 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
   // celda de kilos: vacía fuera de Pepsico, "—" si da 0
   const kgTd = (x, on, cls = '') => `<td class="kgc${cls}">${on ? (x >= 0.5 ? nf0.format(x) : '<span class="nada">—</span>') : ''}</td>`;
 
+  // celda editable de "ya pedido sin ingresar" (cajas)
+  function celdaYp(a) {
+    const y = yaPed[a.c], u = a.upb || 1;
+    const det = [];
+    if (y && y.cj > 0 && a.yp < y.cj * u) det.push(a.yp > 0 ? `quedan ${cj(a.yp, a)}` : 'ya ingresó');
+    if (a.camU) det.push(`+${cj(a.camU, a)} camión`);
+    const tit = y && y.cj > 0 && a.yp < y.cj * u ? `Cargaste ${nf0.format(y.cj)} cj; desde entonces ingresaron ${cj(y.cj * u - a.yp, a)} cj por compras y se descuentan solas.` : 'Cajas ya pedidas que todavía no entraron al stock';
+    return `<input class="ovr yp" type="number" min="0" step="1" data-yp="${esc(a.c)}" value="${y && y.cj > 0 ? y.cj : ''}" placeholder="—" title="${esc(tit)}" aria-label="Ya pedido sin ingresar, cajas">${det.length ? `<span class="cod" style="display:block">${det.join(' · ')}</span>` : ''}`;
+  }
+
   function render() {
     calcular();
     const txt = $('buscar').value.trim().toLowerCase();
     const filas = [];
-    let tot = { ped: 0, n: 0, provs: 0, prom: 0, sa: 0, pc: 0, ps: 0, nS: 0, provsS: 0, ph: 0, nH: 0, provsH: 0 };
+    let tot = { ped: 0, n: 0, provs: 0, prom: 0, sa: 0, pc: 0, ps: 0, nS: 0, provsS: 0, ph: 0, nH: 0, provsH: 0, enc: 0, nE: 0 };
     const fS = fdia(semFecha);
     $('thSemGrupo').textContent = `Pedido p/ ${nf1.format(semDias)} días · al ${fS} y hoy`;
     $('thDs').innerHTML = `Días al ${fS}<br>s/pedido`;
@@ -606,6 +638,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
       tot.ped += t.ped; tot.n += t.n; tot.prom += t.prom; tot.sa += t.sa; tot.pc += t.pc; if (t.n) tot.provs++;
       tot.ps += t.ps; tot.nS += t.nS; if (t.nS) tot.provsS++;
       tot.ph += t.ph; tot.nH += t.nH; if (t.nH) tot.provsH++;
+      tot.enc += t.enc; tot.nE += t.nE;
       const abierto = abiertos.has(p.cod) || (!!txt && !provMatch) || $('soloPed').checked;
       const ovrVal = ovr[p.cod] ?? '';
       const K = p.cod === '100';   // kilos solo para Pepsico
@@ -615,6 +648,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
         <td class="sep">${pesos(t.si)}</td><td>${pesos(t.ci)}</td><td>${pesos(t.vc)}</td><td>${pesos(t.vr)}</td><td class="${t.pc < 0 ? 'neg' : ''}">${pesos(t.pc)}</td>
         <td class="sep">${t.dc == null ? '<span class="nada">—</span>' : semaforo(t.dc, 1)}</td>
         <td><input class="ovr" type="number" step="0.5" min="0" id="ovr-${p.cod}" data-ovr="${p.cod}" value="${ovrVal}" placeholder="${nf1.format(diasObj)}" title="Días objetivo solo para este proveedor (vacío = el general)"></td>
+        <td class="camino">${t.enc ? `${pesos(t.enc)} <span class="cod">${t.nE} art.</span>` : '<span class="nada">—</span>'}</td>
         <td><span class="ped">${t.ped ? pesos(t.ped) : '—'}</span>${t.sinPrecio ? ` <span class="cod" title="artículos a pedir sin precio de venta para valorizar">+${t.sinPrecio} s/precio</span>` : ''} ${t.n ? `<button class="sec btnfila" data-xl="${p.cod}" title="Copiar el pedido de este proveedor">copiar</button>` : ''}</td>${kgTd(t.pedK, K)}
         <td>${t.dcp == null ? '' : semaforo(t.dcp, 1)}</td>
         <td class="sep">${t.ds == null ? '<span class="nada">—</span>' : semaforo(t.ds, 1)}</td>
@@ -630,6 +664,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
           <td class="sep">${cj(a.si, a)}</td><td>${a.ci ? cj(a.ci, a) : '<span class="nada">—</span>'}</td><td>${cj(a.vc, a)}</td><td>${cj(a.vr, a)}</td><td class="${a.pc < 0 ? 'neg' : ''}">${cj(a.pc, a)}</td>
           <td class="sep">${a.dc == null ? '<span class="nada">—</span>' : semaforo(a.dc, a.prom)}</td>
           <td>${nf1.format(a.obj)}</td>
+          <td>${celdaYp(a)}</td>
           <td>${a.cajas ? `<span class="ped">${nf0.format(a.cajas)} cj</span> <span class="cod">${a.ped ? pesos(a.ped) : 's/precio'}</span>` : '<span class="nada">—</span>'}</td>${kgTd(a.pedK, K)}
           <td>${a.dcp == null ? '' : semaforo(a.dcp, a.prom)}</td>
           <td class="sep">${a.ds == null ? '<span class="nada">—</span>' : semaforo(a.ds, a.prom)}</td>
@@ -639,13 +674,14 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
         if (abiertosV.has(a.c)) filas.push(filaVenc(a));
       }
     }
-    $('cuerpo').innerHTML = filas.join('') || '<tr><td colspan="21" class="nada" style="text-align:center;padding:20px">Nada coincide con el filtro.</td></tr>';
+    $('cuerpo').innerHTML = filas.join('') || '<tr><td colspan="22"class="nada" style="text-align:center;padding:20px">Nada coincide con el filtro.</td></tr>';
     const dHoyStock = tot.prom > 0 ? tot.sa / tot.prom : 0, dCierre = tot.prom > 0 ? tot.pc / tot.prom : 0;
     $('tarjetas').innerHTML = [
       ['Días de stock hoy', nf1.format(dHoyStock), 'stock valorizado ÷ venta diaria'],
       ['Días al cierre sin pedir', nf1.format(dCierre), `proyectado al ${fdia(DATA.cierre)}`],
+      ['Ya pedido sin ingresar', pesos(tot.enc), `${tot.nE} artículos · se descuenta de los pedidos`],
       ['Pedido sugerido', pesos(tot.ped), `${tot.n} artículos · ${tot.provs} proveedores`, true],
-      ['Días al cierre con pedido', nf1.format(tot.prom > 0 ? (tot.pc + tot.ped) / tot.prom : 0), 'si entra todo el pedido'],
+      ['Días al cierre con pedido', nf1.format(tot.prom > 0 ? (tot.pc + tot.enc + tot.ped) / tot.prom : 0), 'si entra lo ya pedido y todo el pedido'],
       [`Pedido al ${fS}`, pesos(tot.ps), `${tot.nS} artículos · ${tot.provsS} prov. · ${nf1.format(semDias)} días desde esa fecha`, true],
       [`Pedido hoy p/ ${nf1.format(semDias)} días`, pesos(tot.ph), `${tot.nH} artículos · ${tot.provsH} prov. · sobre el stock actual`, true],
       ['Faltan vender', DR + ' días', `de hoy al ${fdia(DATA.cierre)} (corridos)`],
@@ -678,6 +714,8 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
     `<b>Stock proyectado al cierre</b> = stock del día 2 + compras ingresadas − vendido a la fecha − venta diaria × días que faltan (o, con “Stock actual”, stock de hoy − venta diaria × días que faltan). ` +
     `<b>Pedido sugerido</b> = venta diaria × días objetivo − stock proyectado al cierre, redondeado a cajas enteras hacia arriba (0 si alcanza). ` +
     `Los días objetivo se pueden cambiar por proveedor en su fila; vacío usa el general. ` +
+    `<b>Ya pedido sin ingresar</b> = cajas que ya pediste y todavía no entraron al depósito (cargalas en la fila del artículo; en Pepsico se suman solos los camiones en camino). Se restan del pedido sugerido, del pedido a la fecha y del pedido hoy, así no se pide dos veces. ` +
+    `Cuando entran compras de ese artículo se descuentan solas de lo cargado; si ya entró todo dice “ya ingresó” y podés borrarlo. Lo cargado queda guardado en este navegador. ` +
     `<b>Pedido a la fecha</b> = venta diaria × días de stock a esa fecha − stock proyectado al empezar ese día (mismo punto de partida, menos la venta diaria × días corridos de hoy a la fecha), en cajas enteras hacia arriba. Es independiente del pedido al cierre: no sumar los dos. ` +
     `<b>Pedido hoy</b> = venta diaria × los mismos días de stock − stock actual (lo que hay hoy en el depósito, sin proyectar), en cajas enteras hacia arriba: lo que hay que pedir hoy para quedar con esos días de stock. ` +
     `<b>Semáforo:</b> rojo menos de 10 días o más de 25, amarillo 10 a 13, verde 14 a 25. Artículos sin venta en el período no generan pedido ni se valorizan.`;
@@ -697,6 +735,13 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
     store.set('orden', orden); render();
   });
   $('cuerpo').addEventListener('change', (e) => {
+    const iy = e.target.closest('input[data-yp]');
+    if (iy) {
+      const c = iy.dataset.yp, v = Math.max(0, Math.round(+iy.value || 0));
+      const a = DATA.articulos.find(x => x.c === c);
+      if (!v || !a) delete yaPed[c]; else yaPed[c] = { cj: v, ci0: a.ci || 0, d2: DATA.d2, f: DATA.hoy };
+      store.set('yaPed', yaPed); render(); return;
+    }
     const inp = e.target.closest('input[data-ovr]'); if (!inp) return;
     if (inp.value === '') delete ovr[inp.dataset.ovr]; else ovr[inp.dataset.ovr] = +inp.value;
     store.set('ovr', ovr); render();
@@ -722,7 +767,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
   });
 
   // ----- exportar
-  const CAB = ['Proveedor', 'Código', 'Artículo', 'Unid/bulto', 'Venta diaria (cj)', 'Stock actual (cj)', 'Días de stock', `Stock ${fdia(DATA.d2)} (cj)`, 'Compras ingresadas (cj)', 'Vendido a la fecha (cj)', 'Venta proy. resto (cj)', 'Stock proy. cierre (cj)', 'Días al cierre s/pedido', 'Días objetivo', 'Pedido (cajas)', 'Pedido (unidades)', 'Pedido $ (venta neta)', 'Días al cierre c/pedido'];
+  const CAB = ['Proveedor', 'Código', 'Artículo', 'Unid/bulto', 'Venta diaria (cj)', 'Stock actual (cj)', 'Días de stock', `Stock ${fdia(DATA.d2)} (cj)`, 'Compras ingresadas (cj)', 'Vendido a la fecha (cj)', 'Venta proy. resto (cj)', 'Stock proy. cierre (cj)', 'Días al cierre s/pedido', 'Días objetivo', 'Ya pedido sin ingresar (cj)', 'Pedido (cajas)', 'Pedido (unidades)', 'Pedido $ (venta neta)', 'Días al cierre c/pedido'];
   const cabFull = () => [...CAB, `Días al ${fdia(semFecha)} s/pedido`, `Pedido al ${fdia(semFecha)} (cajas)`, `Pedido al ${fdia(semFecha)} $`, `Días al ${fdia(semFecha)} c/pedido`, `Pedido hoy p/ ${semDias} días (cajas)`, `Pedido hoy p/ ${semDias} días $`];
   const r1 = (x) => x == null ? null : Math.round(x * 10) / 10;
   function filasPedido(ps) {
@@ -731,7 +776,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
     for (const p of ps) for (const a of p.arts) {
       if (!a.cajas && !a.cajS && !a.cajH) continue;
       const u = a.upb || 1;
-      rows.push([p.nombre, a.c, a.d, u, r1(a.prom / u), r1(a.sa / u), r1(a.dias), r1(a.si / u), r1(a.ci / u), r1(a.vc / u), r1(a.vr / u), r1(a.pc / u), r1(a.dc), a.obj, a.cajas, a.pedU, Math.round(a.ped), r1(a.dcp), r1(a.ds), a.cajS, Math.round(a.ps), r1(a.dsp), a.cajH, Math.round(a.ph)]);
+      rows.push([p.nombre, a.c, a.d, u, r1(a.prom / u), r1(a.sa / u), r1(a.dias), r1(a.si / u), r1(a.ci / u), r1(a.vc / u), r1(a.vr / u), r1(a.pc / u), r1(a.dc), a.obj, r1(a.enc / u), a.cajas, a.pedU, Math.round(a.ped), r1(a.dcp), r1(a.ds), a.cajS, Math.round(a.ps), r1(a.dsp), a.cajH, Math.round(a.ph)]);
     }
     return rows;
   }
@@ -743,12 +788,22 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
     navigator.clipboard.writeText(tsv).then(() => toast(`Copiado: ${rows.length} artículos. Pegalo en Excel.`), () => toast('El navegador no dejó copiar. Usá el botón Excel.'));
   }
   $('copiar').addEventListener('click', () => copiar(lista));
+  $('ypBorrar').addEventListener('click', () => {
+    const n = Object.keys(yaPed).length;
+    if (!n) { toast('No hay nada cargado en “Ya pedido”.'); return; }
+    // sin confirm(): el visor de artifacts bloquea los diálogos; se pide un segundo clic
+    const b = $('ypBorrar');
+    if (!b.dataset.seguro) { b.dataset.seguro = 1; b.textContent = `¿Borrar ${n}? Tocá de nuevo`; setTimeout(() => { delete b.dataset.seguro; b.textContent = 'Borrar ya pedido'; }, 4000); return; }
+    delete b.dataset.seguro; b.textContent = 'Borrar ya pedido';
+    for (const k of Object.keys(yaPed)) delete yaPed[k];
+    store.set('yaPed', yaPed); render(); toast('Ya pedido borrado.');
+  });
   // la descarga solo funciona abriendo el archivo local (en el visor de artifacts está bloqueada)
   if (window.top !== window.self || typeof buildXlsx !== 'function') $('excel').hidden = true;
   $('excel').addEventListener('click', () => {
     const ps = lista.filter(p => p.t.n || p.t.nS).sort((a, b) => b.t.ped - a.t.ped);
     const resumen = [['Proveedor', 'Artículos a pedir', 'Pedido $ (venta neta)', 'Días objetivo', `Artículos al ${fdia(semFecha)}`, `Pedido al ${fdia(semFecha)} $`], ...ps.map(p => [p.nombre, p.t.n, Math.round(p.t.ped), p.obj, p.t.nS, Math.round(p.t.ps)])];
-    const sheets = [{ name: 'Resumen', rows: resumen, widths: [40, 16, 20, 14, 16, 18] }, { name: 'Pedido por artículo', rows: [cabFull(), ...filasPedido(ps)], widths: [32, 10, 44, 9, 10, 10, 9, 10, 10, 10, 10, 10, 10, 9, 9, 10, 14, 10, 10, 10, 14, 10, 12, 14] }];
+    const sheets = [{ name: 'Resumen', rows: resumen, widths: [40, 16, 20, 14, 16, 18] }, { name: 'Pedido por artículo', rows: [cabFull(), ...filasPedido(ps)], widths: [32, 10, 44, 9, 10, 10, 9, 10, 10, 10, 10, 10, 10, 9, 12, 9, 10, 14, 10, 10, 10, 14, 10, 12, 14] }];
     const bytes = buildXlsx(sheets);
     const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(blob), aEl = document.createElement('a');
@@ -772,6 +827,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
       const u = a.upb || 1;
       a.cam = 0; a.camDet = [];
       for (const c of CAMS) { const cj = (c.pend || c.items)[a.c]; if (cj && camActivo(c)) { a.cam += cj * u; a.camDet.push(`${c.nombre}: ${nf0.format(cj)} cj`); } }
+      if (a.yp) { a.cam += a.yp; a.camDet.push(`cargado a mano: ${nf0.format(a.yp / u)} cj`); }
       a.pcc = a.pc + a.cam;
       a.dcc = a.prom > 0 ? a.pcc / a.prom : null;
       const falta = a.prom * pDias - a.pcc;
@@ -820,7 +876,7 @@ if (typeof module !== 'undefined') module.exports = { buildXlsx };
     ].map(([l, v, n, dd]) => `<div class="tarjeta${dd ? ' dest' : ''}"><span class="lbl">${l}</span><span class="v">${v}</span><span class="n">${n}</span></div>`).join('');
     document.querySelectorAll('#pCab th').forEach(th => { th.classList.toggle('orden', th.dataset.k === pOrden.k); th.classList.toggle('asc', th.dataset.k === pOrden.k && pOrden.asc); });
   }
-  $('pLeyenda').innerHTML = `<b>Cómo se calcula.</b> Solo Pepsico (códigos 300…), en cajas. <b>En camino</b> = cajas de las planillas de carga de los camiones tildados; ` +
+  $('pLeyenda').innerHTML = `<b>Cómo se calcula.</b> Solo Pepsico (códigos 300…), en cajas. <b>En camino</b> = cajas de las planillas de carga de los camiones tildados + lo cargado a mano en “Ya pedido sin ingresar” de la otra solapa; ` +
     `lo que ya entró por remito de Pepsico al depósito Local se descuenta artículo por artículo (asignado a los camiones en orden) y deja de contarse acá porque ya está en el stock; un camión con menos del 20% pendiente se da por llegado. ` +
     `Se supone que todos los camiones llegan antes del cierre. <b>Stock proyectado sin camiones</b> = igual que en la otra solapa. ` +
     `<b>Comprar</b> = venta diaria × días objetivo − stock proyectado con camiones, en cajas enteras hacia arriba (0 si ya alcanza). Pasá el mouse por “En camino” para ver qué camión trae cada artículo.`;
